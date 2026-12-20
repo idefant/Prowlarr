@@ -126,6 +126,79 @@ namespace NzbDrone.Api.Test.Search
             error.Value.ToString().Should().Contain("content_fetch_failed").And.NotContain("private upstream body");
         }
 
+        [TestCase(false)]
+        [TestCase(true)]
+        public async Task should_fetch_saved_url_without_search_cache_even_with_fresh_controller(bool restart)
+        {
+            _cache.Clear();
+            if (restart)
+            {
+                _controller = new SearchController(
+                    Mocker.GetMock<IReleaseSearchService>().Object,
+                    Mocker.GetMock<IDownloadService>().Object,
+                    Mocker.GetMock<IIndexerFactory>().Object,
+                    Mocker.GetMock<IDownloadMappingService>().Object,
+                    new CacheManager(),
+                    TestLogger,
+                    Mocker.GetMock<IIndexerLimitService>().Object)
+                {
+                    ControllerContext = new ControllerContext { HttpContext = new DefaultHttpContext() }
+                };
+            }
+
+            _provider.Setup(x => x.GetReleaseContent(It.Is<ReleaseInfo>(r => r.IndexerId == 7 && r.InfoUrl == _release.InfoUrl && r.Guid == null), true))
+                .ReturnsAsync("Actual description");
+            for (var i = 0; i < 2; i++)
+            {
+                var result = await _controller.GetContent(7, null, "true", _release.InfoUrl);
+                result.Result.Should().BeOfType<OkObjectResult>().Which.Value.Should().BeOfType<ReleaseContentResource>()
+                    .Which.Content.Should().Be("Actual description");
+            }
+
+            _provider.Verify(x => x.GetReleaseContent(It.Is<ReleaseInfo>(r => r.InfoUrl == _release.InfoUrl), true), Times.Exactly(2));
+            Mocker.GetMock<IReleaseSearchService>().Verify(x => x.Search(It.IsAny<NewznabRequest>(), It.IsAny<List<int>>(), It.IsAny<bool>()), Times.Never());
+            _cache.Find("7_" + _release.Guid).Should().BeNull();
+            _controller.Response.Headers.CacheControl.ToString().Should().Be("no-store");
+        }
+
+        [TestCase(null, null)]
+        [TestCase(null, "")]
+        [TestCase(null, " ")]
+        [TestCase("exact-guid", "https://tracker.example/torrent/123")]
+        [TestCase("", "https://tracker.example/torrent/123")]
+        [TestCase("exact-guid", "")]
+        public async Task should_reject_missing_blank_or_mixed_references(string guid, string detailsUrl)
+        {
+            (await _controller.GetContent(7, guid, "true", detailsUrl)).Result.Should().BeOfType<BadRequestObjectResult>();
+            Mocker.GetMock<IIndexerFactory>().Verify(x => x.All(), Times.Never());
+            _provider.Verify(x => x.GetReleaseContent(It.IsAny<ReleaseInfo>(), It.IsAny<bool>()), Times.Never());
+        }
+
+        [Test]
+        public async Task should_reject_mixed_query_keys_even_when_model_binding_converts_blank_guid_to_null()
+        {
+            _controller.Request.QueryString = new QueryString("?guid=&detailsUrl=https%3A%2F%2Ftracker.example%2Ftorrent%2F123");
+            (await _controller.GetContent(7, null, "true", _release.InfoUrl)).Result.Should().BeOfType<BadRequestObjectResult>();
+            Mocker.GetMock<IIndexerFactory>().Verify(x => x.All(), Times.Never());
+        }
+
+        [TestCase(null)]
+        [TestCase("false")]
+        [TestCase("1")]
+        public async Task should_require_opt_in_for_saved_url(string optIn)
+        {
+            (await _controller.GetContent(7, null, optIn, _release.InfoUrl)).Result.Should().BeOfType<BadRequestObjectResult>();
+            Mocker.GetMock<IIndexerFactory>().Verify(x => x.All(), Times.Never());
+        }
+
+        [Test]
+        public async Task should_reject_removed_saved_url_indexer()
+        {
+            Mocker.GetMock<IIndexerFactory>().Setup(x => x.All()).Returns(new List<IndexerDefinition>());
+            (await _controller.GetContent(7, null, "true", _release.InfoUrl)).Result.Should().BeOfType<NotFoundObjectResult>();
+            _provider.Verify(x => x.GetReleaseContent(It.IsAny<ReleaseInfo>(), It.IsAny<bool>()), Times.Never());
+        }
+
         [TestCase(null)]
         [TestCase("false")]
         [TestCase("true")]

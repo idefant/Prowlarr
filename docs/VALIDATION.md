@@ -1,9 +1,25 @@
 # Validation status
 
-The matching Linux build succeeds with analyzers enabled, zero warnings and zero
-errors. All 73 focused release-content checks pass: 59 core and 14 API tests.
+The focused Linux test-project builds succeed with analyzers enabled.
+All 93 focused release-content checks pass: 66 core and 27 API tests.
 These are bounded synthetic extraction/transport/API checks, not the complete
 upstream regression suite.
+
+## Saved detail URLs
+
+The optional `detailsUrl` contract is covered with an empty release cache and a
+fresh controller/cache manager, independent of prior search state. Repeated
+requests fetch again without populating the release cache or invoking search.
+Missing, blank and mixed references (including an empty GUID query parameter),
+missing/false/invalid opt-in and removed indexers are rejected. Both supported
+providers reject foreign origins and wrong detail paths before transport. The
+existing GUID, transport/authentication/proxy and content-boundary regression
+checks continue to pass.
+
+These are synthetic checks; the fresh-controller case models lost process-local
+search state, not an actual daemon restart. No live tracker or deployed-instance
+validation was performed for this contract addition. The previously recorded
+live description-boundary evidence below applies to the unchanged extractors.
 
 ## Description boundaries
 

@@ -154,15 +154,20 @@ namespace Prowlarr.Api.V1.Search
 
         [HttpGet("content")]
         [Produces("application/json")]
-        public async Task<ActionResult<ReleaseContentResource>> GetContent([FromQuery] int indexerId, [FromQuery] string guid, [FromQuery] string includeContent)
+        public async Task<ActionResult<ReleaseContentResource>> GetContent([FromQuery] int indexerId, [FromQuery] string guid, [FromQuery] string includeContent, [FromQuery] string detailsUrl = null)
         {
             Response.Headers["Cache-Control"] = "no-store";
-            if (!string.Equals(includeContent, "true", StringComparison.OrdinalIgnoreCase) || indexerId <= 0 || string.IsNullOrWhiteSpace(guid))
+            if (!string.Equals(includeContent, "true", StringComparison.OrdinalIgnoreCase) || indexerId <= 0 ||
+                (guid != null && detailsUrl != null) ||
+                (Request.Query.ContainsKey("guid") && Request.Query.ContainsKey("detailsUrl")) ||
+                (string.IsNullOrWhiteSpace(guid) && string.IsNullOrWhiteSpace(detailsUrl)))
             {
                 return BadRequest(new { error = "include_content_and_reference_required" });
             }
 
-            var release = _remoteReleaseCache.Find(GetCacheKey(new ReleaseResource { IndexerId = indexerId, Guid = guid }));
+            var release = detailsUrl == null
+                ? _remoteReleaseCache.Find(GetCacheKey(new ReleaseResource { IndexerId = indexerId, Guid = guid }))
+                : new ReleaseInfo { IndexerId = indexerId, InfoUrl = detailsUrl };
             if (release == null)
             {
                 return NotFound(new { error = "release_reference_expired" });

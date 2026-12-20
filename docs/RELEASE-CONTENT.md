@@ -4,7 +4,23 @@ This document defines the release-content contract.
 
 `GET /api/v1/search/content?indexerId=<id>&guid=<exact-search-guid>&includeContent=true`
 uses the existing API-key authentication. The GUID must come from an ordinary
-search on this instance. No URL, selector, cookie or header input is accepted.
+search on this instance and resolves only an unexpired cached reference.
+
+Alternatively, a server retaining a search result's page URL may request:
+
+`GET /api/v1/search/content?indexerId=<id>&detailsUrl=<saved-page-url>&includeContent=true`
+
+Supply exactly one of `guid` and `detailsUrl`; mixed, missing or blank references
+return 400 before provider lookup or transport. URL-encode either reference.
+`detailsUrl` is the saved detail-page URL, not a torrent/download URL. It bypasses
+the search cache entirely and works after reference expiry or process restart
+without repeating search. The selected indexer's current configuration determines
+the supported profile, exact allowed origin, authentication and transport. A saved
+URL from another origin/profile, including a previous configured domain, fails
+with 422 before transport; a removed indexer returns 404. Same-origin URLs cannot
+prove historical membership in a search result: callers retaining references
+must enforce their own ownership/access rules. No selectors, cookies or headers
+are accepted as API parameters.
 The response is JSON `{ "content": "description text", "format": "text" }`, with
 `Cache-Control: no-store`. HTML is never returned.
 
@@ -12,7 +28,8 @@ Only this endpoint fetches content. Ordinary search, including ordinary search
 with `includeContent=true`, does not fetch detail pages. The existing SearchController
 30-minute ReleaseInfo cache is reference-only: it supplies the selected InfoUrl.
 There is no content cache. Each successful content request fetches the selected
-page again; expired references require another search.
+page again. Expired GUID references return 404; retained `detailsUrl` references
+do not expire with that cache. Neither path performs a search or stores content.
 
 Supported profiles are native RuTracker and Cardigann with the exact
 `DefinitionFile` identity `rutor`. Rutor definitions requiring login are unsupported
@@ -79,7 +96,7 @@ existing query limit before fetching.
 
 Status codes and stable sanitized error messages:
 
-- 400: missing, false or invalid opt-in, or invalid indexer/GUID input, before fetch/parse.
+- 400: missing, false or invalid opt-in, or invalid indexer/reference input (including mixed GUID/URL parameters), before fetch/parse.
 - 404: unknown or expired cached reference, or removed indexer.
 - 501: unsupported provider or Rutor login definition.
 - 422: unsafe detail URL, or missing, ambiguous or empty content structure.

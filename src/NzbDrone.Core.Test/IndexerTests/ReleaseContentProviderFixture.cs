@@ -60,10 +60,13 @@ namespace NzbDrone.Core.Test.IndexerTests
             Mocker.GetMock<IIndexerHttpClient>().Verify(x => x.ExecuteProxiedAsync(It.IsAny<HttpRequest>(), It.IsAny<IndexerDefinition>()), Times.Never());
         }
 
-        [Test]
-        public async Task should_reject_foreign_origin_without_sending_cookies()
+        [TestCase("https://foreign.example/forum/viewtopic.php?t=123")]
+        [TestCase("https://tracker.example/forum/login.php")]
+        [TestCase("https://tracker.example/torrent/123")]
+        [TestCase("https://tracker.example/forum/viewtopic.php?t=123&extra=1")]
+        public async Task should_reject_unsafe_saved_url_without_sending_cookies(string detailsUrl)
         {
-            _release.InfoUrl = "https://foreign.example/forum/viewtopic.php?t=123";
+            _release = new ReleaseInfo { IndexerId = 7, InfoUrl = detailsUrl };
             Func<Task> act = () => Subject.GetReleaseContent(_release, true);
             (await act.Should().ThrowAsync<ReleaseContentException>()).Which.StatusCode.Should().Be(422);
             Mocker.GetMock<IIndexerHttpClient>().Verify(x => x.ExecuteProxiedAsync(It.IsAny<HttpRequest>(), It.IsAny<IndexerDefinition>()), Times.Never());

@@ -64,6 +64,17 @@ namespace NzbDrone.Core.Test.IndexerTests
             Mocker.GetMock<IIndexerHttpClient>().Verify(x => x.ExecuteProxiedAsync(It.IsAny<HttpRequest>(), Subject.Definition), Times.Once());
         }
 
+        [TestCase("https://foreign.example/torrent/123")]
+        [TestCase("https://tracker.example/search/123")]
+        [TestCase("https://tracker.example/forum/viewtopic.php?t=123")]
+        [TestCase("https://tracker.example/torrent/123?extra=1")]
+        public async Task should_reject_unsafe_saved_url_before_transport(string detailsUrl)
+        {
+            Func<Task> act = () => Subject.GetReleaseContent(new ReleaseInfo { IndexerId = 7, InfoUrl = detailsUrl }, true);
+            (await act.Should().ThrowAsync<ReleaseContentException>()).Which.StatusCode.Should().Be(422);
+            Mocker.GetMock<IIndexerHttpClient>().Verify(x => x.ExecuteProxiedAsync(It.IsAny<HttpRequest>(), It.IsAny<IndexerDefinition>()), Times.Never());
+        }
+
         [TestCase("rutor", false, 400)]
         [TestCase("other", false, 400)]
         [TestCase("other", true, 501)]

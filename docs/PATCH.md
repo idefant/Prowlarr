@@ -4,7 +4,7 @@
 
 The patch is based on upstream Prowlarr `v3.1.0.5799`. It adds a read-only,
 API-key-authenticated request for the description of a release already returned
-by this instance's search. Authentication, cookies, configured proxy,
+by this instance's search, using either its cached GUID or retained detail-page URL. Authentication, cookies, configured proxy,
 FlareSolverr handling, encoding and query accounting stay inside Prowlarr.
 Consumers do not need a second tracker login implementation.
 
@@ -36,13 +36,19 @@ GET /api/v1/search/content?indexerId=<id>&guid=<url-encoded-exact-search-guid>&i
 X-Api-Key: <Prowlarr API key>
 ```
 
+For a retained result after cache expiry or restart, replace `guid` with
+`detailsUrl=<url-encoded-saved-page-url>`. Supply exactly one reference parameter.
+This path uses the current indexer configuration without another search. Removed
+indexers return 404; changed origins or invalid detail paths return 422.
+
 The response is `{ "content": "cleaned description text", "format": "text" }`
 with no-store. There is no HTML response and no automatic detail-page acquisition
 in ordinary search, even if includeContent is sent to ordinary search. Missing,
-false or malformed opt-in returns400 before acquisition. References expire with
-the existing30-minute search cache; missing references return404. The cache holds
-references, not content; repeated content requests fetch again. No arbitrary URL,
-selector, cookies or headers are accepted from the caller.
+false or malformed opt-in returns400 before acquisition. GUID references expire with
+the existing30-minute search cache; missing GUID references return404. Saved URL
+references are independent of this cache. The cache holds
+references, not content; repeated content requests fetch again. Saved URLs must match the configured origin and fixed supported detail path;
+no arbitrary fetch, selector, cookies or headers are accepted from the caller.
 
 Use a normal HTTP client and X-Api-Key header; do not put real API keys, GUIDs or
 passkeys into shell examples, repository files, browser URLs or access logs.
@@ -52,7 +58,7 @@ The complete status/error contract is in [RELEASE-CONTENT.md](RELEASE-CONTENT.md
 
 - Optional IReleaseContentProvider capability, implemented by the supported
   native/Cardigann providers without changing their normal search API.
-- Cached-release resolution and explicit opt-in endpoint in SearchController.
+- Cached-release or retained detail-URL resolution and explicit opt-in endpoint in SearchController.
 - Same configured origin and fixed detail-path checks before authenticated
   transport; redirects rejected; safe sanitized errors without upstream HTML.
 - Existing query limits/history accounting for detail acquisition and retries.
