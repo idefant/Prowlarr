@@ -11,8 +11,8 @@ Docker, and network access to the configured NuGet sources. Select this fork's
 release-content branch rather than an upstream branch:
 
 ```sh
-git clone --branch release-content https://github.com/idefant/prowlarr-release-details.git
-cd prowlarr-release-details
+git clone --branch release-content https://github.com/idefant/Prowlarr.git
+cd Prowlarr
 dotnet restore src/NzbDrone.Console/Prowlarr.Console.csproj -p:SolutionDir="$PWD/src/" -p:RuntimeIdentifiers=linux-x64
 dotnet restore src/NzbDrone.Core.Test/Prowlarr.Core.Test.csproj -p:SolutionDir="$PWD/src/" -p:RuntimeIdentifiers=linux-x64
 dotnet restore src/Prowlarr.Api.V1.Test/Prowlarr.Api.V1.Test.csproj -p:SolutionDir="$PWD/src/" -p:RuntimeIdentifiers=linux-x64

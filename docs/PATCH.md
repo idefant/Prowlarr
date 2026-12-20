@@ -8,7 +8,7 @@ by this instance's search. Authentication, cookies, configured proxy,
 FlareSolverr handling, encoding and query accounting stay inside Prowlarr.
 Consumers do not need a second tracker login implementation.
 
-The repository is https://github.com/idefant/prowlarr-release-details.
+The repository is https://github.com/idefant/Prowlarr.
 The default release-content branch contains the patch; upstream references do
 not provide this extension. The existing upstream license and notices remain.
 
