@@ -276,7 +276,12 @@ namespace NzbDrone.Core.Indexers.Definitions.Cardigann
 
         protected Dictionary<string, object> GetBaseTemplateVariables()
         {
-            var indexerLogging = _configService.LogIndexerResponse;
+            return GetBaseTemplateVariables(true);
+        }
+
+        protected Dictionary<string, object> GetBaseTemplateVariables(bool logValues)
+        {
+            var indexerLogging = logValues && _configService.LogIndexerResponse;
             var variables = new Dictionary<string, object>
             {
                 [".Config.sitelink"] = SiteLink,

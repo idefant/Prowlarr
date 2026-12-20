@@ -1,0 +1,3 @@
+# Build context must be the compiled DLL output directory, without credentials.
+FROM lscr.io/linuxserver/prowlarr@sha256:2806c9b763810589c42157730d547c293639e55c7610e9f5069314854639ec48
+COPY *.dll /app/prowlarr/bin/

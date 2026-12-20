@@ -192,6 +192,16 @@ namespace NzbDrone.Core.Indexers.Definitions.Cardigann
             return variables;
         }
 
+        public IndexerRequest GetContentRequest(Uri uri)
+        {
+            var headers = ParseCustomHeaders(_definition.Search?.Headers, GetBaseTemplateVariables(false));
+            return new IndexerRequest(new HttpRequestBuilder(uri.AbsoluteUri)
+                .SetEncoding(_encoding)
+                .SetHeaders(headers ?? new Dictionary<string, string>())
+                .Accept(HttpAccept.Html)
+                .Build());
+        }
+
         public async Task DoLogin()
         {
             var login = _definition.Login;

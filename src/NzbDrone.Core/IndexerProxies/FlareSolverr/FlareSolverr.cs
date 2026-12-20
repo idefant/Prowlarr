@@ -54,6 +54,12 @@ namespace NzbDrone.Core.IndexerProxies.FlareSolverr
                 return response;
             }
 
+            if (response.Request.RequireRedirectSafety && response.Request.Method != HttpMethod.Get)
+            {
+                // Never forward authentication POST data to browser navigation.
+                return response;
+            }
+
             var flaresolverrResponse = _httpClient.Execute(GenerateFlareSolverrRequest(response.Request));
 
             if (flaresolverrResponse.StatusCode != HttpStatusCode.OK && flaresolverrResponse.StatusCode != HttpStatusCode.InternalServerError)
@@ -66,6 +72,26 @@ namespace NzbDrone.Core.IndexerProxies.FlareSolverr
             if (result?.Solution?.Cookies is not { Count: not 0 })
             {
                 throw new FlareSolverrException("Empty cookies returned by FlareSolverr.");
+            }
+
+            if (response.Request.RequireRedirectSafety)
+            {
+                var target = new Uri(response.Request.Url.FullUri);
+                if (!Uri.TryCreate(result.Solution.Url, UriKind.Absolute, out var solved) || solved.AbsoluteUri != target.AbsoluteUri)
+                {
+                    throw new FlareSolverrException("Unsafe challenge solution URL.");
+                }
+
+                result.Solution.Cookies = result.Solution.Cookies.Where(cookie =>
+                    string.Equals(cookie.Domain?.TrimStart('.'), target.IdnHost, StringComparison.OrdinalIgnoreCase) &&
+                    (!cookie.Secure || target.Scheme == "https") &&
+                    (cookie.Path == "/" || (!string.IsNullOrEmpty(cookie.Path) &&
+                        (target.AbsolutePath == cookie.Path || target.AbsolutePath.StartsWith(cookie.Path.TrimEnd('/') + "/", StringComparison.Ordinal)))))
+                    .ToArray();
+                if (result.Solution.Cookies.Count == 0)
+                {
+                    throw new FlareSolverrException("No applicable challenge cookies.");
+                }
             }
 
             var newRequest = response.Request;
@@ -171,10 +197,18 @@ namespace NzbDrone.Core.IndexerProxies.FlareSolverr
 
             newRequest.Headers.ContentType = "application/json";
             newRequest.Method = HttpMethod.Post;
-            newRequest.LogResponseContent = true;
+            if (request.RequireRedirectSafety)
+            {
+                newRequest.AllowAutoRedirect = false;
+            }
+
+            newRequest.RequireRedirectSafety = request.RequireRedirectSafety;
+            newRequest.LogResponseContent = !request.RequireRedirectSafety;
+            newRequest.LogHttpError = !request.RequireRedirectSafety;
+            newRequest.SuppressHttpError = request.RequireRedirectSafety;
             newRequest.RequestTimeout = TimeSpan.FromSeconds(Settings.RequestTimeout + 5);
             newRequest.SetContent(req.ToJson());
-            newRequest.ContentSummary = req.ToJson(Formatting.None);
+            newRequest.ContentSummary = request.RequireRedirectSafety ? null : req.ToJson(Formatting.None);
 
             _logger.Debug("Cloudflare Detected, Applying FlareSolverr Proxy {0} to request {1}", Name, request.Url);
 

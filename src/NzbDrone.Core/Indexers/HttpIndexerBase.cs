@@ -4,6 +4,7 @@ using System.Linq;
 using System.Net;
 using System.Net.Http;
 using System.Text;
+using System.Threading;
 using System.Threading.Tasks;
 using FluentValidation.Results;
 using MonoTorrent;
@@ -637,6 +638,96 @@ namespace NzbDrone.Core.Indexers
             }
         }
 
+        private readonly AsyncLocal<string> _contentOrigin = new();
+
+        protected async Task<string> FetchReleaseContent(ReleaseInfo release, bool includeContent, string configuredUrl, ReleaseContentProfile profile, Func<Uri, IndexerRequest> createRequest)
+        {
+            if (!includeContent)
+            {
+                throw new ReleaseContentException(400, "include_content_required");
+            }
+
+            var uri = ReleaseContentExtractor.ValidateUrl(release?.InfoUrl, configuredUrl, profile);
+            if (_indexerStatusService.GetBlockedProviders().Any(x => x.ProviderId == Definition.Id))
+            {
+                throw new ReleaseContentException(429, "indexer_blocked");
+            }
+
+            var previous = _contentOrigin.Value;
+            try
+            {
+                _contentOrigin.Value = configuredUrl;
+                var request = createRequest(uri);
+                GuardContentRequest(request.HttpRequest);
+                var response = await FetchIndexerResponse(request);
+                ReleaseContentExtractor.ValidateUrl(response.HttpRequest.Url.FullUri, configuredUrl, profile);
+                ValidateContentResponse(response.HttpResponse);
+                if (CheckIfLoginNeeded(response.HttpResponse))
+                {
+                    throw new ReleaseContentException(502, "authentication_failed");
+                }
+
+                if (!(response.HttpResponse.Headers.ContentType?.Contains("text/html", StringComparison.OrdinalIgnoreCase) ?? false))
+                {
+                    throw new ReleaseContentException(502, "unexpected_content_type");
+                }
+
+                return ReleaseContentExtractor.Extract(response.Content, profile);
+            }
+            catch (ReleaseContentException)
+            {
+                throw;
+            }
+            catch (Exception)
+            {
+                // Never log upstream exceptions: they can contain HTML or authentication data.
+                throw new ReleaseContentException(502, "content_fetch_failed");
+            }
+            finally
+            {
+                _contentOrigin.Value = previous;
+            }
+        }
+
+        private async Task<HttpResponse> ExecuteContentRequest(HttpRequest request)
+        {
+            HttpResponse response = null;
+            try
+            {
+                response = await _httpClient.ExecuteProxiedAsync(request, Definition);
+                return response;
+            }
+            finally
+            {
+                _eventAggregator.PublishEvent(new IndexerQueryEvent(Definition.Id,
+                    new BasicSearchCriteria { SearchTerm = "release content", SearchType = "content", Source = "Prowlarr" },
+                    new IndexerQueryResult { Response = response }));
+            }
+        }
+
+        private static void GuardContentRequest(HttpRequest request)
+        {
+            request.RequireRedirectSafety = true;
+            request.AllowAutoRedirect = false;
+            request.LogResponseContent = false;
+            request.LogHttpError = false;
+            request.ContentSummary = null;
+            request.SuppressHttpError = true;
+        }
+
+        private static void ValidateContentResponse(HttpResponse response)
+        {
+            if (response.StatusCode == HttpStatusCode.TooManyRequests)
+            {
+                throw new ReleaseContentException(429, "upstream_rate_limited");
+            }
+
+            if (response.HasHttpRedirect || response.StatusCode != HttpStatusCode.OK)
+            {
+                throw new ReleaseContentException(502, "upstream_response_rejected");
+            }
+        }
+
         protected virtual async Task<IndexerResponse> FetchIndexerResponse(IndexerRequest request)
         {
             _logger.Debug("Downloading Feed " + request.HttpRequest.ToString(false));
@@ -646,7 +737,7 @@ namespace NzbDrone.Core.Indexers
                 request.HttpRequest.RateLimit = RateLimit;
             }
 
-            if (_configService.LogIndexerResponse)
+            if (_contentOrigin.Value == null && _configService.LogIndexerResponse)
             {
                 request.HttpRequest.LogResponseContent = true;
             }
@@ -671,9 +762,15 @@ namespace NzbDrone.Core.Indexers
                 request.HttpRequest.RequestTimeout = TimeSpan.FromSeconds(Math.Clamp(baseSettings.QueryTimeout.Value, IndexerBaseSettings.MinQueryTimeout, IndexerBaseSettings.MaxQueryTimeout));
             }
 
-            var response = await RetryStrategy
-                .ExecuteAsync(static async (state, _) => await state._httpClient.ExecuteProxiedAsync(state.HttpRequest, state.Definition), (_httpClient, request.HttpRequest, Definition))
+            var response = _contentOrigin.Value != null
+                ? await ExecuteContentRequest(request.HttpRequest)
+                : await RetryStrategy.ExecuteAsync(static async (state, _) => await state._httpClient.ExecuteProxiedAsync(state.HttpRequest, state.Definition), (_httpClient, request.HttpRequest, Definition))
                 .ConfigureAwait(false);
+
+            if (_contentOrigin.Value != null)
+            {
+                ValidateContentResponse(response);
+            }
 
             // Check response to see if auth is needed, if needed try again
             if (CheckIfLoginNeeded(response))
@@ -685,7 +782,22 @@ namespace NzbDrone.Core.Indexers
                 request.HttpRequest.Url = originalUrl;
                 ModifyRequest(request);
 
-                response = await _httpClient.ExecuteProxiedAsync(request.HttpRequest, Definition);
+                if (_contentOrigin.Value != null)
+                {
+                    GuardContentRequest(request.HttpRequest);
+                }
+
+                response = _contentOrigin.Value != null
+                    ? await ExecuteContentRequest(request.HttpRequest)
+                    : await _httpClient.ExecuteProxiedAsync(request.HttpRequest, Definition);
+                if (_contentOrigin.Value != null)
+                {
+                    ValidateContentResponse(response);
+                    if (CheckIfLoginNeeded(response))
+                    {
+                        throw new ReleaseContentException(502, "authentication_failed");
+                    }
+                }
             }
 
             if (CloudFlareDetectionService.IsCloudflareProtected(response))
@@ -719,6 +831,19 @@ namespace NzbDrone.Core.Indexers
 
         protected async Task<HttpResponse> ExecuteAuth(HttpRequest request)
         {
+            if (_contentOrigin.Value != null)
+            {
+                var origin = new Uri(_contentOrigin.Value);
+                var target = new Uri(request.Url.FullUri);
+                if (target.GetLeftPart(UriPartial.Authority) != origin.GetLeftPart(UriPartial.Authority) ||
+                    target.AbsolutePath != "/forum/login.php" || target.Query.Length != 0 || target.UserInfo.Length != 0)
+                {
+                    throw new ReleaseContentException(502, "unsafe_authentication_url");
+                }
+
+                GuardContentRequest(request);
+            }
+
             request.Encoding = Encoding;
 
             if (request.RequestTimeout == TimeSpan.Zero)
@@ -732,6 +857,11 @@ namespace NzbDrone.Core.Indexers
             }
 
             var response = await _httpClient.ExecuteProxiedAsync(request, Definition);
+
+            if (_contentOrigin.Value != null)
+            {
+                ValidateContentResponse(response);
+            }
 
             _eventAggregator.PublishEvent(new IndexerAuthEvent(Definition.Id, !response.HasHttpError, response.ElapsedTime));
 

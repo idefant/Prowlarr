@@ -1,0 +1,41 @@
+# Validation status
+
+The matching Linux build succeeds with analyzers enabled, zero warnings and zero
+errors. All 73 focused release-content checks pass: 59 core and 14 API tests.
+These are bounded synthetic extraction/transport/API checks, not the complete
+upstream regression suite.
+
+## Description boundaries
+
+The previous Rutor profile selected the entire details table, which incorrectly
+included related-release rows. Prior HTTP/keyword/newline checks did not detect
+that contamination and are not sufficient to establish parser correctness.
+The profile now selects only the second direct td in the first direct row of the
+first tbody of the unique details table. Missing or empty structure fails without
+skipping to another row. Fixtures include meaningful media text in excluded label,
+related-release, nested-table and later-body locations. RuTracker retains its
+bounded original-post profile.
+
+An independent live content gate passes all eight saved pages: five Rutor pages
+across two works and three RuTracker regression pages. For each Rutor page, the
+API text exactly matches an independently extracted source-cell reference after
+whitespace normalization (SHA256 and length), and related-release markers are
+absent. Checking only the marker is insufficient: an offline negative control with
+foreign release text but no related-release heading fails the reference check.
+All eight responses have the required plain-text shape, nonempty bounded content,
+preserved newlines and no-store. All 24 missing/false/invalid opt-in controls return
+400, both unknown-reference controls return404, and all three ordinary search
+responses omit content. No model, torrent or media request was needed.
+
+The mandatory acceptance requirements are in the
+[parser completion gate](RELEASE-CONTENT.md#required-parser-completion-gate).
+
+## Scope
+
+Compatibility remains limited to native RuTracker and the exact non-login
+Cardigann rutor profile. These pages establish their observed description
+boundaries and templates, not every mirror or future page variation. The live
+gate did not deliberately expire authentication, force a new browser challenge,
+inspect a live solver payload or saturate query limits. Other providers and
+unsupported authentication-dependent browser challenges remain outside the
+contract. Existing saved evidence is not rewritten or reannotated automatically.

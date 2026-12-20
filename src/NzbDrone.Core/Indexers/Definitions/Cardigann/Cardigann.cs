@@ -16,7 +16,7 @@ using NzbDrone.Core.Validation;
 
 namespace NzbDrone.Core.Indexers.Definitions.Cardigann
 {
-    public class Cardigann : TorrentIndexerBase<CardigannSettings>
+    public class Cardigann : TorrentIndexerBase<CardigannSettings>, IReleaseContentProvider
     {
         private readonly IIndexerDefinitionUpdateService _definitionService;
         private readonly ICached<CardigannRequestGenerator> _generatorCache;
@@ -43,6 +43,26 @@ namespace NzbDrone.Core.Indexers.Definitions.Cardigann
 
                 return base.RateLimit;
             }
+        }
+
+        public Task<string> GetReleaseContent(ReleaseInfo release, bool includeContent)
+        {
+            if (!includeContent)
+            {
+                throw new ReleaseContentException(400, "include_content_required");
+            }
+
+            if (Settings.DefinitionFile != "rutor" || _definitionService.GetCachedDefinition(Settings.DefinitionFile).Login != null)
+            {
+                throw new ReleaseContentException(501, "unsupported_content_provider");
+            }
+
+            return FetchReleaseContent(
+                release,
+                includeContent,
+                Settings.BaseUrl,
+                ReleaseContentProfile.Rutor,
+                uri => ((CardigannRequestGenerator)GetRequestGenerator()).GetContentRequest(uri));
         }
 
         public override IIndexerRequestGenerator GetRequestGenerator()

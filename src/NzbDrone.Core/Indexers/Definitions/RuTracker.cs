@@ -21,7 +21,7 @@ using NzbDrone.Core.Parser.Model;
 
 namespace NzbDrone.Core.Indexers.Definitions
 {
-    public class RuTracker : TorrentIndexerBase<RuTrackerSettings>
+    public class RuTracker : TorrentIndexerBase<RuTrackerSettings>, IReleaseContentProvider
     {
         public override string Name => "RuTracker.org";
         public override string[] IndexerUrls => new[]
@@ -39,6 +39,16 @@ namespace NzbDrone.Core.Indexers.Definitions
         public RuTracker(IIndexerHttpClient httpClient, IEventAggregator eventAggregator, IIndexerStatusService indexerStatusService, IConfigService configService, Logger logger)
             : base(httpClient, eventAggregator, indexerStatusService, configService, logger)
         {
+        }
+
+        public Task<string> GetReleaseContent(ReleaseInfo release, bool includeContent)
+        {
+            return FetchReleaseContent(
+                release,
+                includeContent,
+                Settings.BaseUrl,
+                ReleaseContentProfile.RuTracker,
+                uri => new IndexerRequest(uri.AbsoluteUri, HttpAccept.Html));
         }
 
         public override IIndexerRequestGenerator GetRequestGenerator()

@@ -29,16 +29,18 @@ namespace Prowlarr.Api.V1.Search
         private readonly IIndexerFactory _indexerFactory;
         private readonly IDownloadMappingService _downloadMappingService;
         private readonly Logger _logger;
+        private readonly IIndexerLimitService _indexerLimitService;
 
         private readonly ICached<ReleaseInfo> _remoteReleaseCache;
 
-        public SearchController(IReleaseSearchService releaseSearchService, IDownloadService downloadService, IIndexerFactory indexerFactory, IDownloadMappingService downloadMappingService, ICacheManager cacheManager, Logger logger)
+        public SearchController(IReleaseSearchService releaseSearchService, IDownloadService downloadService, IIndexerFactory indexerFactory, IDownloadMappingService downloadMappingService, ICacheManager cacheManager, Logger logger, IIndexerLimitService indexerLimitService)
         {
             _releaseSearchService = releaseSearchService;
             _downloadService = downloadService;
             _indexerFactory = indexerFactory;
             _downloadMappingService = downloadMappingService;
             _logger = logger;
+            _indexerLimitService = indexerLimitService;
 
             PostValidator.RuleFor(s => s.IndexerId).ValidId();
             PostValidator.RuleFor(s => s.Guid).NotEmpty();
@@ -148,6 +150,52 @@ namespace Prowlarr.Api.V1.Search
             }
 
             return Ok(grabbedReleases);
+        }
+
+        [HttpGet("content")]
+        [Produces("application/json")]
+        public async Task<ActionResult<ReleaseContentResource>> GetContent([FromQuery] int indexerId, [FromQuery] string guid, [FromQuery] string includeContent)
+        {
+            Response.Headers["Cache-Control"] = "no-store";
+            if (!string.Equals(includeContent, "true", StringComparison.OrdinalIgnoreCase) || indexerId <= 0 || string.IsNullOrWhiteSpace(guid))
+            {
+                return BadRequest(new { error = "include_content_and_reference_required" });
+            }
+
+            var release = _remoteReleaseCache.Find(GetCacheKey(new ReleaseResource { IndexerId = indexerId, Guid = guid }));
+            if (release == null)
+            {
+                return NotFound(new { error = "release_reference_expired" });
+            }
+
+            var definition = _indexerFactory.All().SingleOrDefault(x => x.Id == indexerId);
+            if (definition == null)
+            {
+                return NotFound(new { error = "indexer_not_found" });
+            }
+
+            if (_indexerFactory.GetInstance(definition) is not IReleaseContentProvider provider)
+            {
+                return StatusCode(501, new { error = "unsupported_content_provider" });
+            }
+
+            if (_indexerLimitService.AtQueryLimit(definition))
+            {
+                return StatusCode(429, new { error = "indexer_query_limit" });
+            }
+
+            try
+            {
+                return Ok(new ReleaseContentResource { Content = await provider.GetReleaseContent(release, true) });
+            }
+            catch (ReleaseContentException ex)
+            {
+                return StatusCode(ex.StatusCode, new { error = ex.Message });
+            }
+            catch (Exception)
+            {
+                return StatusCode(502, new { error = "content_fetch_failed" });
+            }
         }
 
         [HttpGet]

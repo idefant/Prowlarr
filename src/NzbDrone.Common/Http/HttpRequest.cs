@@ -46,6 +46,9 @@ namespace NzbDrone.Common.Http
         public IEnumerable<HttpStatusCode> SuppressHttpErrorStatusCodes { get; set; }
         public bool UseSimplifiedUserAgent { get; set; }
         public bool AllowAutoRedirect { get; set; }
+
+        // Protect authenticated content requests from redirects and response-body logging.
+        public bool RequireRedirectSafety { get; set; }
         public bool ConnectionKeepAlive { get; set; }
         public bool LogResponseContent { get; set; }
         public bool LogHttpError { get; set; }
