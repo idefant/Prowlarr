@@ -16,9 +16,9 @@ providers reject foreign origins and wrong detail paths before transport. The
 existing GUID, transport/authentication/proxy and content-boundary regression
 checks continue to pass.
 
-These are synthetic checks; the fresh-controller case models lost process-local
-search state, not an actual daemon restart. No live tracker or deployed-instance
-validation was performed for this contract addition. The previously recorded
+These focused unit checks use a fresh controller to model lost process-local
+search state. Actual isolated daemon restarts are verified separately below.
+No live tracker or production-instance validation is claimed for this contract addition. The previously recorded
 live description-boundary evidence below applies to the unchanged extractors.
 
 ## Description boundaries
@@ -55,3 +55,20 @@ gate did not deliberately expire authentication, force a new browser challenge,
 inspect a live solver payload or saturate query limits. Other providers and
 unsupported authentication-dependent browser challenges remain outside the
 contract. Existing saved evidence is not rewritten or reannotated automatically.
+
+## Actual isolated daemon restarts
+
+`verify-content-restart.py` passes with the matching Console and Mono Linux build
+(zero build warnings/errors). Three distinct daemon processes share a synthetic
+temporary database; two actual restarts precede successful requests using saved
+`detailsUrl` references for both Rutor and RuTracker. No ordinary search is issued.
+There are four successful detail requests and four deliberately rejected redirect
+responses, zero tracker search requests and zero redirect-target requests.
+No-key requests return401; missing/false/malformed opt-in and mixed references
+return400; missing indexers and uncached GUIDs return404; foreign origins/wrong
+paths return422; authenticated redirects return502. Both response texts exclude
+synthetic neighboring content and carry text format/no-store.
+
+The harness uses mock tracker pages and synthetic configuration/accounts. It does
+not establish live tracker authentication, mirror compatibility or challenge
+solving. All test application data is isolated and removed after execution.

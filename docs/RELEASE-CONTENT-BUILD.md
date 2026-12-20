@@ -44,3 +44,31 @@ keep the previous image available until the new instance is accepted.
 A parser change is accepted only after the actual source-element comparison and
 negative controls in the [required parser completion gate](RELEASE-CONTENT.md#required-parser-completion-gate)
 pass. HTTP, keyword and newline checks alone do not satisfy that gate.
+
+## Isolated restart acceptance
+
+A standalone Linux daemon also needs the platform assembly `Prowlarr.Mono.dll`;
+the container base normally supplies it. Restore and build
+`src/NzbDrone.Mono/Prowlarr.Mono.csproj` with the same SDK, `SolutionDir`,
+`RuntimeIdentifiers=linux-x64`, assembly version and output directory as the
+console project. Keep the native dependencies copied by the build in that output.
+
+Run the synthetic harness against that complete output:
+
+```sh
+python3 scripts/verify-content-restart.py \
+  --dotnet /path/to/dotnet --app /path/to/build/Prowlarr.dll
+```
+
+The harness creates and deletes its own temporary application data, uses only
+synthetic credentials and two local tracker profiles, and directs non-loopback
+HTTP traffic to a closed local proxy. It never opens an existing configuration.
+Three distinct daemon processes reuse the temporary database while saved detail
+URLs remain in a separate fixture. Both post-restart processes fetch Rutor and
+RuTracker descriptions without search, reject unauthenticated/opt-in/mixed/unknown
+references, reject foreign origins/paths before tracker transport, and reject
+redirects without visiting their target. Exact synthetic description boundaries
+exclude neighboring labels, related releases and replies. The tracker request
+counter must contain only the explicitly expected detail/redirect requests.
+This tests actual process-local cache loss and API authentication, not live
+tracker compatibility or authenticated login refresh/FlareSolverr.
